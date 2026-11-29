@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ads</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden;
+               font-family: sans-serif; color: #fff; }
+  .slide { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden;
+           opacity: 0; transition: opacity 1s ease, transform 1s ease; }
+  .slide.show  { opacity: 1; }
+  .slide.leave { opacity: 0; }
+
+  /* Slide effect: comes in from the right, leaves to the left */
+  .slide.fx-slide       { opacity: 1; transform: translateX(100%); }
+  .slide.fx-slide.show  { transform: translateX(0); }
+  .slide.fx-slide.leave { opacity: 1; transform: translateX(-100%); }
+
+  /* Blurred copy fills the screen behind the picture (no black bars) */
+  .bg { position: absolute; top: -40px; left: -40px; width: calc(100% + 80px); height: calc(100% + 80px);
+        object-fit: cover; filter: blur(30px) brightness(0.5); }
+  .fg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+
+  /* Zoom & pan ("Ken Burns") */
+  .slide.fx-zoom .fg { animation: kb var(--dur) linear forwards; }
+  @keyframes kb {
+    from { transform: scale(1.0)  translate(var(--x0), var(--y0)); }
+    to   { transform: scale(1.18) translate(var(--x1), var(--y1)); }
+  }
+
+  #bar { position: absolute; left: 0; bottom: 0; height: 5px; width: 0; background: rgba(255,255,255,0.6); }
+  #msg { position: absolute; top: 50%; left: 10%; right: 10%; transform: translateY(-50%);
+         text-align: center; font-size: 34px; line-height: 1.5; }
+  #badge { position: absolute; top: 30px; right: 40px; padding: 10px 22px; border-radius: 30px;
+           background: rgba(0,0,0,0.6); font-size: 26px; display: none; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="bar"></div>
+<div id="msg">Loading pictures…</div>
+<div id="badge">⏸ Paused</div>
+
+<script>
+  var q = {};
+  location.search.substring(1).split("&").forEach(function (p) {
+    var kv = p.split("="); if (kv[0]) q[kv[0]] = decodeURIComponent(kv[1] || "");
+  });
+  var SEC = Math.max(2, parseInt(q.sec, 10) || 8);
+  var EFFECT = q.effect || "mixed";
+  var SRC = q.src;
+
+  var stage = document.getElementById("stage");
+  var bar = document.getElementById("bar");
+  var msgEl = document.getElementById("msg");
+  var badge = document.getElementById("badge");
+
+  var list = [], index = -1, current = null, timer = null, paused = false, started = false;
+
+  function msg(t) { msgEl.style.display = t ? "block" : "none"; msgEl.innerHTML = t || ""; }
+
+  function pickEffect() {
+    if (EFFECT !== "mixed") return EFFECT;
+    var all = ["zoom", "slide", "fade"];
+    return all[Math.floor(Math.random() * all.length)];
+  }
+
+  function rnd(a) { return ((Math.random() * 2 - 1) * a).toFixed(1) + "%"; }
+
+  function preload(url, cb) {
+    var img = new Image(), done = false;
+    function finish(ok) { if (!done) { done = true; cb(ok); } }
+    img.onload = function () { finish(true); };
+    img.onerror = function () { finish(false); };
+    setTimeout(function () { finish(true); }, 15000);
+    img.src = url;
+  }
+
+  function show(i) {
+    if (!list.length) return;
+    index = (i + list.length) % list.length;
+    var url = list[index];
+    clearTimeout(timer);
+    preload(url, function () {
+      var fx = pickEffect();
+      var s = document.createElement("div");
+      s.className = "slide fx-" + fx;
+      s.style.setProperty("--dur", (SEC + 1.5) + "s");
+      s.style.setProperty("--x0", rnd(3)); s.style.setProperty("--y0", rnd(3));
+      s.style.setProperty("--x1", rnd(3)); s.style.setProperty("--y1", rnd(3));
+      s.innerHTML = '<img class="bg"><img class="fg">';
+      s.querySelector(".bg").src = url;
+      s.querySelector(".fg").src = url;
+      stage.appendChild(s);
+      void s.offsetWidth;                 // start transition from the initial state
+      s.classList.add("show");
+
+      var old = current;
+      if (old) {
+        old.classList.remove("show");
+        old.classList.add("leave");
+        setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 1300);
+      }
+      current = s;
+      msg("");
+      startBar();
+      schedule();
+    });
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!paused && list.length > 1) timer = setTimeout(function () { show(index + 1); }, SEC * 1000);
+  }
+
+  function startBar() {
+    bar.style.transition = "none"; bar.style.width = "0";
+    void bar.offsetWidth;
+    if (paused || list.length < 2) return;
+    bar.style.transition = "width " + SEC + "s linear"; bar.style.width = "100%";
+  }
+
+  // Called from the app (remote buttons)
+  function next() { show(index + 1); }
+  function prev() { show(index - 1); }
+  function togglePause() {
+    paused = !paused;
+    badge.style.display = paused ? "block" : "none";
+    if (paused) { clearTimeout(timer); bar.style.transition = "none"; bar.style.width = "0"; }
+    else { startBar(); schedule(); }
+  }
+
+  function setList(urls) {
+    var same = JSON.stringify(urls) === JSON.stringify(list);
+    list = urls;
+    if (!started) { started = true; show(0); }
+    else if (!same && index >= list.length) { show(0); }
+  }
+
+  function saveCache(urls) { try { localStorage.setItem("ads", JSON.stringify(urls)); } catch (e) {} }
+  function readCache() { try { return JSON.parse(localStorage.getItem("ads") || "null"); } catch (e) { return null; } }
+
+  function load() {
+    fetch(SRC + (SRC.indexOf("?") < 0 ? "?" : "&") + "t=" + Date.now())
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (files) {
+        var urls = (Array.isArray(files) ? files : [])
+          .filter(function (f) { return f.type === "file" && /\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name); })
+          .sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); })
+          .map(function (f) { return f.download_url; });
+        if (urls.length) { saveCache(urls); setList(urls); }
+        else if (!started) msg("No pictures yet.<br>Upload pictures to the <b>ads</b> folder in your GitHub repository.");
+      })
+      .catch(function (e) {
+        var c = readCache();
+        if (c && c.length) setList(c);
+        else if (!started) msg("Could not load the pictures (" + e.message + ").<br>Check the internet connection.");
+      });
+  }
+
+  load();
+  setInterval(load, 15 * 60 * 1000);   // check for new pictures every 15 minutes
+</script>
+</body>
+</html>

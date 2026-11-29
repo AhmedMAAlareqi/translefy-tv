@@ -10,15 +10,24 @@ android {
         applicationId = "com.ahmed.tvweb"
         minSdk = 22          // Fire OS 5 (Fire TV Stick 2nd gen) and newer
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+    }
+
+    // Fixed signing key kept in the repo, so new versions install over old ones.
+    signingConfigs {
+        create("release") {
+            storeFile = file("translefy.keystore")
+            storePassword = "translefy2026"
+            keyAlias = "translefy"
+            keyPassword = "translefy2026"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the release APK installs without extra setup.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
